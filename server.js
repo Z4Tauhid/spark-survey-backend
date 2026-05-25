@@ -188,7 +188,7 @@ app.get("/api/stats", async (req, res) => {
 });
 
 // ─── Start ─────────────────────────────────────────────────────────────────
-const PORT = process.env.PORT || 3001;
+const PORT = process.env.PORT || 5000;
 connectDB()
   .then(() => app.listen(PORT, () =>
     console.log(`Server on http://localhost:${PORT}`)
