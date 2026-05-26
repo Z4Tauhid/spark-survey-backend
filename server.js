@@ -50,8 +50,9 @@ async function connectDB() {
   console.log(`  Connected to MongoDB Atlas — database: "${DB_NAME}"`);
 }
 
-// Helper — returns the responses collection
-const col = () => db.collection("responses");
+// Helpers — collection handles
+const col         = () => db.collection("responses");
+const contactsCol = () => db.collection("contacts");
 
 // ─── POST /api/submit-section ──────────────────────────────────────────────
 // Called once per section when the user completes it.
@@ -90,6 +91,69 @@ app.post("/api/submit-section", async (req, res) => {
 
   } catch (err) {
     console.error("submit-section error:", err);
+    res.status(500).json({ error: "Internal server error" });
+  }
+});
+
+// ─── POST /api/submit-contact ──────────────────────────────────────────────
+// Called from the Thank You screen — only if the user voluntarily provides
+// their name and/or email so Spark can follow up with them.
+// Both fields are optional; at least one must be present.
+//
+// Body: { alias, contactName?, contactEmail?, submittedAt }
+//
+// Stored document shape:
+// {
+//   alias:        "Goldfish42",        // survey alias (always present)
+//   contactName:  "Maria Korhonen",    // optional
+//   contactEmail: "maria@example.com", // optional
+//   submittedAt:  ISODate(...)
+// }
+app.post("/api/submit-contact", async (req, res) => {
+  try {
+    const { alias, contactName, contactEmail } = req.body;
+
+    const name  = (contactName  || "").trim();
+    const email = (contactEmail || "").trim();
+
+    // Require at least one of name or email
+    if (!name && !email) {
+      return res.status(400).json({ error: "Please provide at least a name or email address." });
+    }
+
+    // Basic email format check if an email was provided
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return res.status(400).json({ error: "Invalid email address format." });
+    }
+
+    const doc = {
+      alias:        (alias || "").trim() || "anonymous",
+      ...(name  && { contactName:  name  }),
+      ...(email && { contactEmail: email }),
+      submittedAt: new Date(),
+    };
+
+    const result = await contactsCol().insertOne(doc);
+    console.log(` Contact saved for alias "${doc.alias}" — id: ${result.insertedId}`);
+    res.status(201).json({ success: true, id: result.insertedId });
+
+  } catch (err) {
+    console.error("submit-contact error:", err);
+    res.status(500).json({ error: "Internal server error" });
+  }
+});
+
+// ─── GET /api/contacts ─────────────────────────────────────────────────────
+// Returns all contact opt-ins, sorted newest first.
+// Returns: { total, contacts: [...] }
+app.get("/api/contacts", async (req, res) => {
+  try {
+    const contacts = await contactsCol()
+      .find({})
+      .sort({ submittedAt: -1 })
+      .toArray();
+    res.json({ total: contacts.length, contacts });
+  } catch (err) {
     res.status(500).json({ error: "Internal server error" });
   }
 });
