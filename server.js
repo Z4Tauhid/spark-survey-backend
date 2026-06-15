@@ -12,7 +12,28 @@ const path       = require("path");
 const { MongoClient, ServerApiVersion } = require("mongodb");
 
 const app  = express();
-app.use(cors());
+
+// ─── CORS ─────────────────────────────────────────────────────────────────
+// Allow your Vercel frontend + localhost dev server.
+// Set FRONTEND_URL in your backend .env / Render environment variables
+// e.g. FRONTEND_URL=https://your-app.vercel.app
+const allowedOrigins = [
+  process.env.FRONTEND_URL,          // your Vercel URL
+  "http://localhost:3000",           // local dev
+  "http://localhost:5000",
+].filter(Boolean);
+
+app.use(cors({
+  origin: (origin, cb) => {
+    // allow requests with no origin (mobile apps, curl, Postman)
+    if (!origin) return cb(null, true);
+    if (allowedOrigins.includes(origin)) return cb(null, true);
+    console.warn(`CORS blocked: ${origin}`);
+    cb(new Error(`CORS policy: origin ${origin} not allowed`));
+  },
+  credentials: true,
+}));
+
 app.use(express.json());
 
 // ─── Serve React build at / and /result ───────────────────────────────────
@@ -73,9 +94,15 @@ app.post("/api/submit-section", async (req, res) => {
   try {
     const { username, section, sectionTitle, responses } = req.body;
 
-    if (!username || !section || !sectionTitle || !Array.isArray(responses)) {
-      return res.status(400).json({ error: "Missing required fields" });
-    }
+    if (
+  !username ||
+  section === undefined ||
+  section === null ||
+  !sectionTitle ||
+  !Array.isArray(responses)
+) {
+  return res.status(400).json({ error: "Missing required fields" });
+}
 
     const doc = {
       username:     username.trim(),
@@ -205,8 +232,8 @@ app.get("/api/stats", async (req, res) => {
       .slice(-14)
       .map(([date, count]) => ({ date, count }));
 
-    // Section completion counts
-    const sectionMap = { 1:0, 2:0, 3:0, 4:0 };
+    // Section completion counts — covers all 7 sections
+    const sectionMap = { 1:0, 2:0, 3:0, 4:0, 5:0, 6:0, 7:0 };
     all.forEach(doc => { sectionMap[doc.section] = (sectionMap[doc.section] || 0) + 1; });
     const sectionCounts = Object.entries(sectionMap).map(([s, count]) => ({
       section: `Section ${s}`,
@@ -254,9 +281,21 @@ app.get("/api/stats", async (req, res) => {
 // ─── Start ─────────────────────────────────────────────────────────────────
 const PORT = process.env.PORT || 5000;
 connectDB()
-  .then(() => app.listen(PORT, () =>
-    console.log(`Server on http://localhost:${PORT}`)
-  ))
+  .then(() => {
+    // Keep-alive ping every 4 minutes — prevents Atlas free tier from sleeping
+    setInterval(async () => {
+      try {
+        await db.command({ ping: 1 });
+        console.log("🏓 Atlas keep-alive ping OK");
+      } catch (e) {
+        console.warn("Keep-alive ping failed:", e.message);
+      }
+    }, 4 * 60 * 1000);
+
+    app.listen(PORT, () =>
+      console.log(`🚀 Server on http://localhost:${PORT}`)
+    );
+  })
   .catch(err => {
     console.error("Failed to connect to MongoDB:", err);
     process.exit(1);
